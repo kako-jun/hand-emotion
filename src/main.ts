@@ -123,9 +123,8 @@ let rigB: HandRigPair;
 function setRigB(key: keyof typeof PROFILES): void {
   if (rigB) scene.remove(rigB.group);
   rigB = new HandRigPair(PROFILES[key], { colors: { left: 0x93c47d, right: 0xe06666 }, fingerScale: key === 'custom' ? 1.9 : 1.4, palmScale: key === 'custom' ? 1.1 : 1.4 });
-  rigB.group.position.set(RIG_X, 0, 0);
-  rigB.group.visible = modeKind() === 'avatar-retarget';
   scene.add(rigB.group);
+  positionRigs();
   $('labelB').textContent = `${PROFILES[key].id} (${PROFILES[key].capability})`;
 }
 // 標準キャラを読み込む (非同期)。ユーザーが先に自分の VRM を読み込んでいたら表示は差し替えない
@@ -156,6 +155,29 @@ setRigB('custom');
 $('labelA').textContent = `${PROFILES.vrm.id} (${PROFILES.vrm.capability})`;
 
 /**
+ * retarget 比較の構図 (確定): 「手の高さを揃えて並べる」。
+ * 左に全身の主表示 (avatar、無ければ rigA)、右に rigB を置き、rigB の手首が主表示の
+ * 胸〜手の高さに来るようにして、両手の動きを同じ高さで比べられるようにする。
+ * rigB の手首は演者座標 (原点 = 演者の胸中央、y≈0) で描かれるのに対し、avatar は地に立ち
+ * 手首が胸中央の高さ (handBaseY) に来るので、retarget かつ avatar 表示中は rigB のグループへ
+ * handBaseY 分の y オフセットを加える。avatar が無い従来の rigA vs rigB は両方とも演者座標で
+ * 描かれるため、オフセットは 0 のまま (従来の構図を壊さない)。
+ */
+function rigBOffsetY(): number {
+  return modeKind() === 'avatar-retarget' && avatar ? avatar.handBaseY : 0;
+}
+
+/** 主表示と rigB の配置だけを行う (カメラとラベルは layout() 側。setRigB からも呼ぶ) */
+function positionRigs(): void {
+  const retarget = modeKind() === 'avatar-retarget';
+  rigA.group.position.set(retarget ? -RIG_X : 0, 0, 0);
+  rigA.group.visible = !avatar;
+  if (avatar) avatar.scene.position.set(retarget ? -RIG_X : 0, 0, 0);
+  rigB.group.position.set(RIG_X, rigBOffsetY(), 0);
+  rigB.group.visible = retarget;
+}
+
+/**
  * モードごとのプレビュー構成: リターゲットのときだけ主表示と別骨格を並べ、他は主表示だけを中央に出す。
  * 主表示は avatar (標準キャラ / 読み込んだ VRM) があればそちら、無ければ簡易手 rigA。
  * avatar 表示中も比較は成立する (左 = avatar 本人、右 = rigB) ので、rigB の表示は avatar の有無に依存させない。
@@ -163,19 +185,58 @@ $('labelA').textContent = `${PROFILES.vrm.id} (${PROFILES.vrm.capability})`;
  */
 function layout(): void {
   const retarget = modeKind() === 'avatar-retarget';
-  rigA.group.position.set(retarget ? -RIG_X : 0, 0, 0);
-  rigA.group.visible = !avatar;
-  if (avatar) avatar.scene.position.set(retarget ? -RIG_X : 0, 0, 0);
-  rigB.group.position.set(RIG_X, 0, 0);
-  rigB.group.visible = retarget;
+  positionRigs();
   $('labelB').hidden = !retarget;
   $('rigBRow').hidden = !retarget;
+  frameCamera();
   placeLabels();
 }
+
+/**
+ * 全身表示 (full) のカメラを、モードと avatar の有無から決める。
+ * - retarget: 主表示と rigB の両方が画角に収まるよう、必要な縦・横の半幅から距離を引き、
+ *   両者の中間 (x=0、縦は被写体範囲の中心) を見る。avatar がある場合は被写体の縦範囲を
+ *   足元 (y=0) から頭頂 (胸中央 + 0.5: 同梱モデルの実測では胸中央 1.14 に対し頭頂 1.56 で
+ *   差は約 0.42。余白込みで 0.5 とする) とし、rigB 側は手首の可動域 (演者座標で
+ *   おおむね -0.4〜+0.35、前腕・指の張り出し込み) がその範囲に収まることを優先する。
+ *   avatar が無い場合は両手 (演者座標) の範囲が被写体になる。
+ * - それ以外: 従来の定位置 (avatar は上半身寄り、簡易手は原点)。
+ * 手のアップ表示中はカメラを手追従 (updateHandCamera) に任せるので何もしない。
+ */
+function frameCamera(): void {
+  if (viewMode !== 'full') return;
+  if (modeKind() === 'avatar-retarget') {
+    let centerY = -0.02;
+    let halfHeight = 0.62;
+    if (avatar) {
+      const top = avatar.handBaseY + 0.5;
+      const bottom = Math.min(0, avatar.handBaseY - 0.7);
+      centerY = (top + bottom) / 2;
+      halfHeight = (top - bottom) / 2;
+    }
+    const halfWidth = RIG_X + 0.45; // 左右の中心 (±RIG_X) + 各被写体の横の張り出し
+    const tanHalf = Math.tan(((camera.fov / 2) * Math.PI) / 180);
+    const dist = (Math.max(halfHeight, halfWidth / camera.aspect) / tanHalf) * 1.05;
+    camera.position.set(0, centerY, dist);
+    camera.lookAt(0, centerY, 0);
+  } else if (avatar) {
+    camera.position.set(0, 1.28, 1.5);
+    camera.lookAt(0, 1.22, 0);
+  } else {
+    camera.position.set(0, 0, 2.2);
+    camera.lookAt(0, 0, 0);
+  }
+}
+
 function placeLabels(): void {
   const w = stage.clientWidth;
   const retarget = modeKind() === 'avatar-retarget';
-  const half = RIG_X / (2 * 2.2 * Math.tan((20 * Math.PI) / 180) * camera.aspect);
+  // ラベルの横位置は実際に使うカメラから割り出す: z=0 の面で見える横の半幅は
+  // カメラ距離 (カメラは z 軸上から原点側を見る配置なので position.z が距離) に
+  // tan(fov/2) と aspect を掛けたもの。以前は距離 2.2 固定で、avatar カメラ (距離 1.5) や
+  // retarget の引きカメラでは被写体の中心とずれていた。
+  const halfWidth = camera.position.z * Math.tan(((camera.fov / 2) * Math.PI) / 180) * camera.aspect;
+  const half = RIG_X / (2 * halfWidth);
   $('labelA').style.left = `${w * (retarget ? 0.5 - half : 0.5)}px`;
   $('labelB').style.left = `${w * (0.5 + half)}px`;
 }
@@ -185,6 +246,7 @@ function resize(): void {
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  frameCamera(); // retarget のカメラ距離は aspect で変わるので、リサイズでも引き直す
   placeLabels();
 }
 addEventListener('resize', resize);
@@ -380,17 +442,8 @@ function showVrmErrors(lines: readonly string[]): void {
   vrmErrors.textContent = lines.join('\n');
 }
 function setAvatarView(): void {
-  // 手のアップ表示中はカメラを手追従 (updateHandCamera) に任せる。ここで全身の定位置へ
-  // 戻すと、VRM の読み込み/取り外しのたびにカメラが跳んでしまうので、full のときだけ設定する
-  if (viewMode === 'full') {
-    if (avatar) {
-      camera.position.set(0, 1.28, 1.5);
-      camera.lookAt(0, 1.22, 0);
-    } else {
-      camera.position.set(0, 0, 2.2);
-      camera.lookAt(0, 0, 0);
-    }
-  }
+  // カメラは layout() 内の frameCamera() がモードと avatar の有無から決める
+  // (手のアップ表示中はそちらも何もせず、手追従に任せる)。
   $('vrmClear').hidden = !avatar || avatar === builtinAvatar;
   $('labelA').textContent = avatar ? `${avatar.profile.id} (${avatar.profile.capability})` : `${PROFILES.vrm.id} (${PROFILES.vrm.capability})`;
   $('vrmStatus').textContent = avatar ? `${avatar.name}: ${avatar.profile.capability}${avatar.notes.length ? ' / ' + avatar.notes.join(' / ') : ''}` : '';
