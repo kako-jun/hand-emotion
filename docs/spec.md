@@ -18,7 +18,7 @@
 
 - **入力**: プレーンテキスト / 歌詞 / タイムコード付き歌詞 / 台詞。取り込み形式は SRT / VTT / LRC / プレーンテキストを想定。
 - **出力**: アバター非依存の両手3Dモーション（手首・手のひら・指関節、必要に応じて腕・顔・体）。runtime が直接読む motion JSON と、エージェントが読める retarget 指示（後述）の両方。
-- **プレビュー**: Three.js 上の簡易手モデル（左右の手）。
+- **プレビュー**: Three.js 上の標準キャラ（同梱モデル AvatarSample_A）が既定の表示。簡易手モデル（左右の手）は、標準キャラの読み込みに失敗したときのフォールバックとして使う。
 - **ライブラリ利用**: 好きな VRM / glTF / Three.js アバターへ手話/指文字/身振りモーションを流し込む。
 
 ## データモデル（最小中間表現）
@@ -58,6 +58,8 @@
 ### VRM 1.0 への適用規約（Phase 4a）
 
 対象は **VRM 1.0 のみ**（拡張 `VRMC_vrm`、specVersion `"1.0"` / `"1.0-beta"`＝three-vrm が受け付ける版）。VRM 0.x・VRMC_vrm のない glTF・humanoid 定義が欠けた・ノード番号が不正（範囲外・負数・小数）なファイルは読み込まず、行ごとのエラーで返す（`src/avatar/glb.ts`）。ファイルはブラウザ内だけで処理し、アップロードしない。
+
+**組み込み例外（標準キャラ）**: 同梱の標準キャラ AvatarSample_A は VRM 0.x だが、これは利用者が読み込むファイルではなくアプリに同梱された組み込みモデルであり、`src/preview/character.ts` の `createCharacter` 専用経路でのみ読み込む。この例外は同梱モデル1点に限られ、利用者が読み込むファイルは従来どおり VRM 1.0 のみが対象である。
 
 - **profile の自動生成**（`src/avatar/vrmProfile.ts`）: humanoid のボーン名集合から生成。ボーン名の対応表は `samples/vrm1-humanoid.avatar-profile.json` を正本として再利用する。左右の手首（hand）は必須（欠ければエラー）。指ボーン30個が全て揃えば `full`、1つでも欠ければ `gesture-only`（欠けた名前を報告）。肩/肘（upperArm/lowerArm）・顔（head/jaw）は任意で、あるものだけ入れる。可動域は同表のもの。生成結果は既存スキーマ検証を通す。normalized humanoid は常に T-pose なので `restPoseCorrection` は出さない（A-pose の素のリグを直に扱う場合は profile に足せば retarget が加算する）。
 - **座標系**: VRM 1.0 は +Z が正面、キャラクターの left が +X、+Y が上。演者座標（+x = 演者の右）とは x が逆なので、位置は x_vrm = -x_演者。胸中央（原点）= 両 upperArm の中点から 0.15m（×scale）下。scale = avatar の腕の長さ（上腕+前腕）/ 0.6m で位置を拡縮する。

@@ -42,3 +42,7 @@ https://hub.vroid.com/license?allowed_to_use_user=everyone&characterization_allo
 
 - 2026-12-04: ダウンロードした実ファイルの GLB メタデータを読み、
   上記の許可条件 (redistribution=allow / modification=allow) を直接確認した。
+- テスト (`tests/ghost-model.test.ts`) で検証しているのは、形式 (GLB / VRM 0.x)・
+  メタデータ・ライセンス条件・ファイルサイズまでである。
+  上記「改変内容」のテクスチャ 2048→1024 縮小は、テスト検証の範囲外であり、
+  改変作業の記録として記載している (テストで縮小の実施までは確認していない)。
