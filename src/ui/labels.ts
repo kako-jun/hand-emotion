@@ -17,13 +17,13 @@ export function provenanceBadge(m: MotionDefinition): string {
   return '未監修・手話風身振り';
 }
 
-export const unknownCaption = (token: string): string => `「${token}」は未登録(無動作)`;
+export const unknownCaption = (token: string): string => `「${token}」は未登録（動きなし）`;
 
 /** モードの表示名と説明。手話そのものを名乗る文言は置かない(線引きは docs/spec.md)。 */
 export const MODE_LABELS: Readonly<Record<ModeKind, Readonly<{ name: string; description: string }>>> = {
-  'caption-wipe': { name: '字幕ワイプ', description: '字幕の語に合う手話風の身振り(未監修)と字幕を出します。登録のない語は字幕のみです。' },
-  'fingerspelling-wipe': { name: '指文字ワイプ', description: 'かなを1文字ずつ指文字風の手の形(未監修・あいうえおのみ)で出します。対応外の文字は字幕のみです。' },
-  'avatar-retarget': { name: 'アバターリターゲット', description: '語彙の身振りを、選んだ骨格(avatar profile)へ流し込んで並べます。' },
+  'caption-wipe': { name: '字幕と身振り', description: '字幕の言葉に合わせて、手話風の身振り（未監修）と字幕を出します。登録のない言葉は、字幕だけ出ます。' },
+  'fingerspelling-wipe': { name: '指文字（一文字ずつ）', description: 'かなを1文字ずつ、指文字風の手の形（未監修・あいうえおのみ）で出します。対応していない文字は、字幕だけ出ます。' },
+  'avatar-retarget': { name: '別の骨格で比べる', description: '身振りを、選んだ別の骨格でも動かして、2つ並べて比べます。' },
 };
 
 export const FORMAT_LABELS: Readonly<Record<CueFormat | 'auto', string>> = {
@@ -31,17 +31,17 @@ export const FORMAT_LABELS: Readonly<Record<CueFormat | 'auto', string>> = {
   srt: 'SRT',
   vtt: 'WebVTT',
   lrc: 'LRC',
-  plain: 'プレーンテキスト(1行3秒)',
+  plain: 'ふつうの文章（1行=3秒）',
 };
 
-export const omittedCaption = (tokens: readonly string[]): string => `速度上限のため身振りを省略(字幕のみ): ${tokens.join(' ')}`;
-export const unsupportedCaption = (tokens: readonly string[]): string => `未対応語(字幕のみ): ${tokens.join(' ')}`;
+export const omittedCaption = (tokens: readonly string[]): string => `速度上限のため身振りを省略（字幕のみ）: ${tokens.join(' ')}`;
+export const unsupportedCaption = (tokens: readonly string[]): string => `対応していない言葉（字幕のみ）: ${tokens.join(' ')}`;
 
 export type ExportKind = 'runtime-json' | 'brief-yaml' | 'brief-markdown';
 export const EXPORT_LABELS: Readonly<Record<ExportKind, Readonly<{ name: string; file: string; mime: string }>>> = {
-  'runtime-json': { name: 'runtime JSON', file: 'hand-emotion.runtime.json', mime: 'application/json' },
-  'brief-yaml': { name: 'retarget 指示書(YAML)', file: 'hand-emotion.retarget-brief.yaml', mime: 'text/yaml' },
-  'brief-markdown': { name: '指示書(Markdown)', file: 'hand-emotion.retarget-brief.md', mime: 'text/markdown' },
+  'runtime-json': { name: '実行用データ（JSON）', file: 'hand-emotion.runtime.json', mime: 'application/json' },
+  'brief-yaml': { name: '指示書（YAML）', file: 'hand-emotion.retarget-brief.yaml', mime: 'text/yaml' },
+  'brief-markdown': { name: '指示書（Markdown）', file: 'hand-emotion.retarget-brief.md', mime: 'text/markdown' },
 };
 
 const SIDE_JA = { left: '左', right: '右' } as const;
@@ -56,13 +56,13 @@ export function vrmApplyNotes(r: Readonly<{ unreachable: readonly ('left' | 'rig
 
 // --- 録画(Phase 4b)---
 
-export const REC_TITLE = '録画(自分の手を動きにする)';
-export const REC_NOTICE = '映像はこのブラウザ内だけで処理し、保存も送信もしません(記録するのは手のランドマークの数値だけです)。録画した動きは未監修の手話風身振りとして扱います。';
-export const REC_MODEL_NOTE = '初回は手の検出モデル(MediaPipe Hand Landmarker)を Google の配布 URL から取得します。ライブラリの利用統計の送信はブラウザの CSP で遮断しています(映像は送られません)。';
-export const REC_VOCAB_NOTE = '語彙への追加はこのページを開いている間だけ有効です(自動保存しません)。残したいときは JSON をダウンロードしてください。';
+export const REC_TITLE = '自分の手を録画して動きにする';
+export const REC_NOTICE = '映像はこのブラウザの中だけで処理し、保存も送信もしません（記録するのは手の位置を表す数値だけです）。録画した動きは未監修の手話風身振りとして扱います。';
+export const REC_MODEL_NOTE = '初回だけ、手の検出モデル（MediaPipe Hand Landmarker）を Google の配布元から取得します。映像が外に送られることはありません。';
+export const REC_VOCAB_NOTE = '言葉への追加は、このページを開いている間だけ有効です（自動では保存しません）。残したいときは JSON をダウンロードしてください。';
 
 export const CAPTURE_ERROR_LABELS: Readonly<Record<CaptureErrorKind, string>> = {
-  unsupported: 'このブラウザ/接続ではカメラを使えません(https または localhost で開いてください)。',
+  unsupported: 'このブラウザや接続ではカメラを使えません（https または localhost で開いてください）。',
   denied: 'カメラの使用が許可されませんでした。ブラウザのアドレスバー付近でカメラを許可してから、もう一度お試しください。',
   'no-device': 'カメラが見つかりません。接続されているか確認してください。',
   'in-use': 'カメラを開始できません(他のアプリが使用中の可能性があります)。',
@@ -73,13 +73,13 @@ export const CAPTURE_ERROR_LABELS: Readonly<Record<CaptureErrorKind, string>> = 
 export const REC_STATUS = {
   idle: 'カメラは止まっています',
   loading: 'カメラとモデルを準備中…',
-  ready: '準備完了(録画できます)',
+  ready: '準備完了（録画できます）',
   recording: '録画中…',
   stopped: '録画を止めました',
   noFrames: '録画できたフレームがありません',
 } as const;
 
-export const detectionLabel = (sides: readonly ('left' | 'right')[]): string => (sides.length === 0 ? '手は検出されていません(検出なし)' : `検出: ${sides.map((s) => (s === 'left' ? '左手' : '右手')).join('・')}`);
+export const detectionLabel = (sides: readonly ('left' | 'right')[]): string => (sides.length === 0 ? '手は検出されていません（検出なし）' : `検出: ${sides.map((s) => (s === 'left' ? '左手' : '右手')).join('・')}`);
 
 const SIDE = { left: '左', right: '右' } as const;
 /** 録画の警告 1 行(表示用)。可動域外は clamp せず、範囲と実測の範囲を示す */
