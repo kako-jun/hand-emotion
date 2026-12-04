@@ -23,7 +23,7 @@
 // モデルの出典・ライセンスは docs/ghost-model.md を参照。
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+import { VRMLoaderPlugin } from '@pixiv/three-vrm';
 import type { VRM } from '@pixiv/three-vrm';
 import { buildRestRig, handBasis, toVrmPose } from '../avatar/vrmPose';
 import type { RestRig } from '../avatar/vrmPose';
@@ -40,6 +40,8 @@ const SILHOUETTE_COLOR = 0x4a6fd4;
 const SILHOUETTE_OPACITY = 0.5;
 /** 表示用 wrapper の回転 (VRM 0.x のモデルを正面へ向ける) かつ共役変換の軸 */
 const DISPLAY_ROT = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+/** DISPLAY_ROT の逆。毎フレーム clone().invert() しないよう、モジュール読み込み時に1回だけ事前計算して保持する */
+const DISPLAY_ROT_INV = DISPLAY_ROT.clone().invert();
 
 /** 手として不透明にするボーン (手首 + 全指関節)。これ以外は全部ゴースト */
 const HAND_BONE_NAMES: ReadonlySet<string> = (() => {
@@ -58,7 +60,7 @@ const HAND_BONE_NAMES: ReadonlySet<string> = (() => {
  * BLEND のデカール類 (眉・アイライン等) は 0.5 の切り抜きに直す。
  * 深度パスと色パスで同じ閾値を使うため、両パスの抜き範囲は必ず一致する。
  */
-function silhouetteCutoff(src: THREE.Material): number {
+export function silhouetteCutoff(src: THREE.Material): number {
   const s = src as THREE.MeshStandardMaterial;
   if (s.alphaTest) return s.alphaTest;
   return s.transparent ? 0.5 : 0;
@@ -141,7 +143,7 @@ function makeSilhouetteMaterial(src: THREE.Material, pass: 'depth' | 'color', fl
  * EyeExtra は名前に 'Face' を含まないため、肌だけ平らにしても眼球側の陰影が「目のくぼみ」として
  * 残る (v7 初版で実測)。体 (Body) や髪 (Hair) の名前・マテリアルにはこの語が無いので誤判定しない。
  */
-function isFaceMesh(mesh: THREE.Mesh): boolean {
+export function isFaceMesh(mesh: THREE.Mesh): boolean {
   if (mesh.name.startsWith('Face')) return true;
   const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
   return mats.some((m) => /Face|Eye|Brow/.test(m.name ?? ''));
@@ -160,13 +162,14 @@ function toHandMaterial(src: THREE.Material): THREE.Material {
 }
 
 type GroupItem = { start: number; count: number; materialIndex: number };
-type TriClass = { hand: number[]; body: number[]; handGroups: GroupItem[]; bodyGroups: GroupItem[] };
+export type TriClass = { hand: number[]; body: number[]; handGroups: GroupItem[]; bodyGroups: GroupItem[] };
 
 /**
  * ジオメトリの三角形を「手頂点が過半数のもの」と「それ以外」に振り分ける。
  * グループ (マテリアル) 単位の並びを保ち、出力側でもグループを組み直す。
+ * (単体テストから検証できるよう export した純粋関数。振る舞いは export 前と同一)
  */
-function classifyTriangles(geo: THREE.BufferGeometry, isHandVertex: (i: number) => boolean): TriClass {
+export function classifyTriangles(geo: THREE.BufferGeometry, isHandVertex: (i: number) => boolean): TriClass {
   const index = geo.getIndex();
   const vertCount = geo.getAttribute('position').count;
   const total = index ? index.count : vertCount;
@@ -192,7 +195,12 @@ function classifyTriangles(geo: THREE.BufferGeometry, isHandVertex: (i: number) 
   return out;
 }
 
-/** 元ジオメトリの属性 (モーフ含む) を共有し、index とグループだけ差し替えた派生ジオメトリを作る */
+/**
+ * 元ジオメトリの属性 (モーフ含む) を共有し、index とグループだけ差し替えた派生ジオメトリを作る。
+ * 注意: 属性を共有するため、派生ジオメトリ同士 (および深度ツインと共有する本体ジオメトリ) を
+ * VRMUtils.deepDispose で走査すると同じジオメトリ/属性が二重に dispose される。
+ * そのため CharacterAvatar.dispose() は deepDispose を使わず、資源を一意化してから dispose する。
+ */
 function deriveGeometry(geo: THREE.BufferGeometry, idx: number[], groups: GroupItem[]): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   for (const name of Object.keys(geo.attributes)) g.setAttribute(name, geo.getAttribute(name));
@@ -283,6 +291,9 @@ function splitHandMaterials(vrm: VRM): { morphPairs: [THREE.Mesh, THREE.Mesh][] 
 export class CharacterAvatar {
   /** 表示用 wrapper (π 回転で正面をカメラへ向ける)。中身は vrm.scene */
   readonly scene = new THREE.Group();
+  /** apply の共役変換用の作業領域。毎フレーム・ボーンごとの Quaternion 生成 (clone) を避けるため使い回す */
+  private readonly workSrc = new THREE.Quaternion();
+  private readonly workDst = new THREE.Quaternion();
 
   constructor(
     private readonly vrm: VRM,
@@ -306,12 +317,12 @@ export class CharacterAvatar {
         if (name) this.vrm.humanoid.getNormalizedBoneNode(name as never)?.quaternion.set(0, 0, 0, 1);
       }
     }
-    const rInv = DISPLAY_ROT.clone().invert();
     for (const [name, q] of Object.entries(out.bones)) {
       const node = this.vrm.humanoid.getNormalizedBoneNode(name as never);
       if (!node) continue;
-      const qq = new THREE.Quaternion(q[0], q[1], q[2], q[3]);
-      node.quaternion.copy(rInv.clone().multiply(qq).multiply(DISPLAY_ROT));
+      // 共役変換 q -> R^-1 q R。R^-1 は事前計算済みの DISPLAY_ROT_INV を使い、作業用 Quaternion を使い回す
+      this.workSrc.set(q[0], q[1], q[2], q[3]);
+      node.quaternion.copy(this.workDst.copy(DISPLAY_ROT_INV).multiply(this.workSrc).multiply(DISPLAY_ROT));
     }
     this.vrm.update(dt);
     // 深度ツインは vrm.update のモーフ適用先に含まれないので、本体と影響度を揃える
@@ -341,7 +352,28 @@ export class CharacterAvatar {
 
   dispose(): void {
     this.scene.removeFromParent();
-    VRMUtils.deepDispose(this.vrm.scene);
+    // VRMUtils.deepDispose は使わない: deriveGeometry が属性を共有した派生ジオメトリを作り、
+    // 深度ツインは本体と同一ジオメトリ、手メッシュは clone でスケルトンを共有するため、
+    // 走査のまま dispose すると同じ資源が二重に dispose される。
+    // 資源 (ジオメトリ/スケルトン/マテリアル/テクスチャ) を一意化してから各1回だけ dispose する。
+    // なお標準キャラの通常運用では dispose せず removeFromParent で温存する経路 (main.ts) は従来どおり。
+    const geometries = new Set<THREE.BufferGeometry>();
+    const skeletons = new Set<THREE.Skeleton>();
+    const materials = new Set<THREE.Material>();
+    this.vrm.scene.traverse((o) => {
+      const mesh = o as THREE.SkinnedMesh;
+      if (mesh.geometry) geometries.add(mesh.geometry);
+      if (mesh.skeleton) skeletons.add(mesh.skeleton);
+      if (mesh.material) for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) materials.add(m);
+    });
+    for (const g of geometries) g.dispose();
+    for (const s of skeletons) s.dispose();
+    const textures = new Set<THREE.Texture>();
+    for (const m of materials) {
+      for (const v of Object.values(m)) if ((v as THREE.Texture | null)?.isTexture) textures.add(v as THREE.Texture);
+    }
+    for (const t of textures) t.dispose();
+    for (const m of materials) m.dispose();
   }
 }
 
@@ -349,7 +381,10 @@ export class CharacterAvatar {
 export async function createCharacter(url: string): Promise<CharacterAvatar | null> {
   try {
     const res = await fetch(url);
-    if (!res.ok) return null;
+    if (!res.ok) {
+      console.warn(`標準キャラの読み込みに失敗しました: ${url} (HTTP ${res.status})。手だけのプレビューで続けます。`);
+      return null;
+    }
     const bytes = await res.arrayBuffer();
     const loader = new GLTFLoader();
     loader.register((parser) => new VRMLoaderPlugin(parser));
@@ -383,7 +418,8 @@ export async function createCharacter(url: string): Promise<CharacterAvatar | nu
     const rig = buildRestRig(positions, gen.profile);
     const { morphPairs } = splitHandMaterials(vrm);
     return new CharacterAvatar(vrm, gen.profile, rig, 'AvatarSample_A', gen.notes, morphPairs);
-  } catch {
+  } catch (e) {
+    console.warn('標準キャラの読み込みに失敗しました。手だけのプレビューで続けます。', e);
     return null;
   }
 }
