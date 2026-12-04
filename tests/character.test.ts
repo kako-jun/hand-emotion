@@ -165,14 +165,14 @@ describe('classifyTriangles: 空・退化した入力', () => {
 });
 
 /** メッシュ名とマテリアル名 (単体または配列) から isFaceMesh 用メッシュを作る */
-function makeMesh(name: string, materialNames: string | readonly string[]): THREE.Mesh {
+function makeMesh(name: string, materialNames: string | string[]): THREE.Mesh {
   const geo = new THREE.BufferGeometry();
   const make = (n: string): THREE.Material => {
     const m = new THREE.MeshBasicMaterial();
     m.name = n;
     return m;
   };
-  const material = Array.isArray(materialNames) ? materialNames.map(make) : make(materialNames as string);
+  const material: THREE.Material | THREE.Material[] = Array.isArray(materialNames) ? materialNames.map(make) : make(materialNames);
   const mesh = new THREE.Mesh(geo, material);
   mesh.name = name;
   return mesh;
