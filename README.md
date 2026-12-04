@@ -11,7 +11,7 @@
 - Phase 2: SRT / WebVTT / LRC / プレーンテキストの取り込み（不正は行番号つきエラー）、字幕時刻に同期する再生（身振りが区間に収まらないときは速度を最大1.5倍まで上げ、超過分は省略して字幕のみ）、3モード（字幕ワイプ / 指文字ワイプ〔あいうえおのみ・未監修〕/ アバターリターゲット）。仕様は `docs/spec.md`。
 - Phase 3: 共通の brief model から runtime JSON / retarget 指示書（YAML）/ 指示書（Markdown）を同一源泉で出力（欠けたボーンと fallback・丸められる軸・優先順位・規約・未監修の注意文を含む）。画面の「出力」でプレビュー・コピー・ダウンロード。
 - `npm run dev` で、字幕/歌詞を貼り付けるかファイルを選ぶと、字幕時刻に合わせて手が動く。アバターリターゲットモードでは同じ motion が2種類の骨格（VRM と異名ボーンの別骨格 / gesture-only）に並べて流し込まれる。
-- Phase 4a: 手元の VRM 1.0（`.vrm`）を画面の「VRM(1.0)」から選ぶと、字幕に同期して両手・腕が動く（ファイルはブラウザ内だけで処理しアップロードしない。未読込時は従来の手プレビュー）。humanoid から avatar profile を自動生成し、指ボーンが欠けていれば gesture-only に落ちる。VRM 0.x は未対応。テスト用の棒人間 VRM は `node scripts/make-fixture-vrm.mjs` で `fixtures/` に生成（第三者アバターは同梱しない）。規約は `docs/spec.md`「VRM 1.0 への適用規約」。
+- Phase 4a: 手元の VRM 1.0（`.vrm`）を画面の「VRM(1.0)」から選ぶと、字幕に同期して両手・腕が動く（ファイルはブラウザ内だけで処理しアップロードしない）。humanoid から avatar profile を自動生成し、指ボーンが欠けていれば gesture-only に落ちる。利用者が読み込む VRM は 1.0 のみで、VRM 0.x は未対応。テスト用の棒人間 VRM は `node scripts/make-fixture-vrm.mjs` で `fixtures/` に生成。規約は `docs/spec.md`「VRM 1.0 への適用規約」。なお標準キャラとして VRM 0.x の AvatarSample_A を同梱し（本人の手だけ不透明・他は単色シルエット、読み込み失敗時は従来の手プレビュー）、その出典・ライセンスは `docs/ghost-model.md` を参照。
 - Phase 4b: ウェブカメラの自分の手を MediaPipe Hands で読み、motion JSON にする（画面の「録画」）。録画 → 開始/終了のトリミング → ラベル（語）入力 → 再生確認 → 実行時の語彙へ追加（字幕に当てはまる。自動保存しない）→ JSON ダウンロード。録画 motion は常に `sign-like-gesture`・`unreviewed`（「未監修・手話風身振り」）で、可動域外の関節は clamp せず警告に出す。映像はブラウザ内だけで処理し、保存も送信もしない。規約は `docs/spec.md`「録画（Phase 4b）」。
 - 未実装: 腕位置の可動域補正、顔、VRM 以外の glTF モデルへの適用、録画の腕（肩/肘）・顔・体、カメラ位置のキャリブレーション。
 
