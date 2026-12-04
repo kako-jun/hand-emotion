@@ -15,6 +15,8 @@ import type { CueFormat } from './import/cues';
 import { retargetPose } from './retarget';
 import { buildBrief, exportRetargetBriefMarkdown, exportRetargetBriefYaml, runtimeMotionToString } from './export';
 import { HandRigPair } from './preview/handModel';
+import { createCharacter } from './preview/character';
+import type { CharacterAvatar } from './preview/character';
 import type { VrmAvatar } from './preview/vrmAvatar';
 import { EXPORT_LABELS, FORMAT_LABELS, MODE_LABELS, MODE_NAME, UNREVIEWED_BADGE, omittedCaption, provenanceBadge, unsupportedCaption, vrmApplyNotes } from './ui/labels';
 import type { ExportKind } from './ui/labels';
@@ -27,15 +29,15 @@ function profile(json: unknown): AvatarProfile {
 }
 const PROFILES = { vrm: profile(vrmProfileJson), custom: profile(customProfileJson), gesture: profile(gestureProfileJson) };
 const RIG_B_OPTIONS: [keyof typeof PROFILES, string][] = [
-  ['custom', 'glTF 別骨格(異名ボーン・狭い可動域)'],
-  ['gesture', 'gesture-only(指ボーン無し)'],
+  ['custom', '別の骨格（ボーンの名前が違う・動く範囲が狭い）'],
+  ['gesture', '指ボーンがない骨格'],
 ];
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const stage = $('stage');
 $('mode').textContent = MODE_NAME;
 $('badge').textContent = UNREVIEWED_BADGE;
-$('note').textContent = '語彙: ありがとう / こんにちは / 好き / 食べる / 歌う';
+$('note').textContent = '使える言葉: ありがとう / こんにちは / 好き / 食べる / 歌う';
 const textEl = $<HTMLTextAreaElement>('text');
 textEl.value = `1
 00:00:00,500 --> 00:00:03,000
@@ -51,20 +53,70 @@ textEl.value = `1
 `;
 
 // --- three.js シーン(描画だけ) ---
+/** ステージ背景: 上がわずかに明るい藍色の縦グラデーション（単色の黒ベタを避ける） */
+function createStageBackground(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 2;
+  c.height = 256;
+  const g = c.getContext('2d')!;
+  const grad = g.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, '#262633');
+  grad.addColorStop(1, '#17171f');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 2, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+/** 地面の光のたまり: 中心が明るく縁で消える放射グラデーション */
+function createGlowTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, 'rgba(96,102,148,0.55)');
+  grad.addColorStop(0.6, 'rgba(80,84,120,0.22)');
+  grad.addColorStop(1, 'rgba(80,84,120,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x1a1a22);
+scene.background = createStageBackground();
 const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 20);
 camera.position.set(0, 0, 2.2);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 stage.appendChild(renderer.domElement);
-scene.add(new THREE.AmbientLight(0xffffff, 0.7));
-const light = new THREE.DirectionalLight(0xffffff, 1.1);
+// トゥーンの段が読めるよう、暖かい主光 + 冷色フィル + 柔らかい半球光の3点構成
+scene.add(new THREE.HemisphereLight(0xdfe9ff, 0x3a3448, 0.85));
+const light = new THREE.DirectionalLight(0xffe3c0, 1.2);
 light.position.set(1, 2, 3);
 scene.add(light);
+const fill = new THREE.DirectionalLight(0xbcd6ff, 0.4);
+fill.position.set(-2, 0.5, 2);
+scene.add(fill);
+// 手の下に柔らかい光のたまり（宙に浮いて見えないよう、地面の手がかりだけ置く）
+const ground = new THREE.Mesh(
+  new THREE.CircleGeometry(1.4, 48),
+  new THREE.MeshBasicMaterial({ map: createGlowTexture(), transparent: true, depthWrite: false }),
+);
+ground.rotation.x = -Math.PI / 2;
+ground.position.y = -0.55;
+scene.add(ground);
 
 const RIG_X = 0.6;
-/** 読み込み済みの VRM(あれば手プレビューの代わりに表示) */
-let avatar: VrmAvatar | null = null;
+/**
+ * ステージに立つキャラ (標準キャラ or ユーザーが読み込んだ VRM)。
+ * 標準キャラ (v6-v7): 同梱モデルの本人の手だけ不透明・他は単色の青シルエット (内部が透けない2パス描画、
+ * 顔は目のくぼみが出ないよう完全な単色ベタ) で、指ボーンを本人の骨格で駆動する。
+ * 読み込みに失敗した場合は従来の簡易手プレビュー (rigA/rigB) で動き続ける。
+ */
+let avatar: VrmAvatar | CharacterAvatar | null = null;
+/** 同梱の標準キャラ。ユーザーの VRM 表示中も保持し、「外す」でここへ戻る */
+let builtinAvatar: CharacterAvatar | null = null;
 const rigA = new HandRigPair(PROFILES.vrm, { colors: { left: 0x6fa8dc, right: 0xf6b26b }, fingerScale: 1.4, palmScale: 1.4 });
 scene.add(rigA.group);
 let rigB: HandRigPair;
@@ -76,6 +128,16 @@ function setRigB(key: keyof typeof PROFILES): void {
   scene.add(rigB.group);
   $('labelB').textContent = `${PROFILES[key].id} (${PROFILES[key].capability})`;
 }
+// 標準キャラを読み込む (非同期)。ユーザーが先に自分の VRM を読み込んでいたら表示は差し替えない
+void createCharacter('models/avatar-sample-a.vrm').then((c) => {
+  if (!c) return;
+  builtinAvatar = c;
+  if (!avatar) {
+    avatar = c;
+    scene.add(c.scene);
+    setAvatarView();
+  }
+});
 const select = $<HTMLSelectElement>('rigB');
 for (const [k, label] of RIG_B_OPTIONS) select.add(new Option(label, k));
 const modeSel = $<HTMLSelectElement>('modeSel');
@@ -118,6 +180,89 @@ function resize(): void {
   placeLabels();
 }
 addEventListener('resize', resize);
+
+// --- 表示切り替え (v8): 全身 / 手のアップ ---
+// 手のアップは専用カメラワーク: 毎フレーム両手首の中点を注視点にし、両手の間隔から
+// 距離を決めてカメラを滑らかに追従させる。手の表情 (指の形) を大きく確認するための表示で、
+// 姿勢の計算や再生には一切干渉しない (カメラだけを動かす)。
+type ViewMode = 'full' | 'hand';
+let viewMode: ViewMode = 'full';
+const viewFullBtn = $<HTMLButtonElement>('viewFull');
+const viewHandBtn = $<HTMLButtonElement>('viewHand');
+const handCamTarget = new THREE.Vector3();
+let handCamInit = false;
+function setViewMode(m: ViewMode): void {
+  viewMode = m;
+  viewFullBtn.classList.toggle('active', m === 'full');
+  viewHandBtn.classList.toggle('active', m === 'hand');
+  viewFullBtn.setAttribute('aria-pressed', String(m === 'full'));
+  viewHandBtn.setAttribute('aria-pressed', String(m === 'hand'));
+  if (m === 'full') {
+    handCamInit = false;
+    setAvatarView(); // 全身の定位置カメラへ戻す
+  }
+}
+viewFullBtn.addEventListener('click', () => setViewMode('full'));
+viewHandBtn.addEventListener('click', () => setViewMode('hand'));
+
+// --- 手順ナビ (v10): ウィザード風ステップナビ ---
+// 左ペイン上部のナビで段階を切り替え、選択中の段階の本文だけを表示する。
+// ナビは常時表示で現在地 (aria-current) が一目で分かり、全段階へ 1 クリックで移動できる。
+// 表示の切り替えだけで、再生や録画などの状態には干渉しない。
+const stepBody = $('stepBody');
+const stepNavItems = Array.from(document.querySelectorAll<HTMLButtonElement>('.step-nav-item'));
+const stepSections = new Map<string, HTMLElement>();
+for (const b of stepNavItems) {
+  const id = b.dataset.stepTarget;
+  if (id) stepSections.set(id, $(id));
+}
+let currentStep = 'stepChar';
+function setStep(id: string): void {
+  if (!stepSections.has(id)) return;
+  currentStep = id;
+  for (const b of stepNavItems) {
+    const on = b.dataset.stepTarget === id;
+    b.classList.toggle('active', on);
+    if (on) b.setAttribute('aria-current', 'step');
+    else b.removeAttribute('aria-current');
+  }
+  for (const [key, sec] of stepSections) sec.hidden = key !== id;
+  stepBody.scrollTop = 0;
+}
+for (const b of stepNavItems) b.addEventListener('click', () => setStep(b.dataset.stepTarget ?? ''));
+$('stepNav').addEventListener('keydown', (e) => {
+  const idx = stepNavItems.findIndex((b) => b.dataset.stepTarget === currentStep);
+  let next = -1;
+  if (e.key === 'ArrowDown') next = Math.min(idx + 1, stepNavItems.length - 1);
+  else if (e.key === 'ArrowUp') next = Math.max(idx - 1, 0);
+  else if (e.key === 'Home') next = 0;
+  else if (e.key === 'End') next = stepNavItems.length - 1;
+  if (next >= 0 && next !== idx) {
+    e.preventDefault();
+    setStep(stepNavItems[next].dataset.stepTarget ?? '');
+    stepNavItems[next].focus();
+  }
+});
+setStep('stepChar');
+/** 手のアップ表示のカメラ更新 (frame から毎フレーム呼ぶ)。手首の取得元は表示中のアバター or 簡易手 */
+function updateHandCamera(dt: number): void {
+  const src = avatar ?? rigA;
+  const l = src.snapshot('left').wrist;
+  const r = src.snapshot('right').wrist;
+  const mid = new THREE.Vector3((l[0] + r[0]) / 2, (l[1] + r[1]) / 2, (l[2] + r[2]) / 2);
+  const span = Math.hypot(l[0] - r[0], l[1] - r[1], l[2] - r[2]);
+  if (!handCamInit) {
+    handCamTarget.copy(mid);
+    handCamInit = true;
+  }
+  const k = 1 - Math.exp(-6 * dt);
+  handCamTarget.lerp(mid, k);
+  // 両手が離れているときは少し引く。近づいているときは寄って大きく見せる
+  const dist = THREE.MathUtils.clamp(0.38 + span * 1.05, 0.5, 0.95);
+  const desired = handCamTarget.clone().add(new THREE.Vector3(0, 0.04, dist));
+  camera.position.lerp(desired, k);
+  camera.lookAt(handCamTarget);
+}
 
 // --- 再生状態(可変) ---
 /** 実行時の語彙(同梱 + 録画で追加した語。保存しない) */
@@ -192,7 +337,7 @@ function renderExport(): void {
     const kind = exportKindSel.value as ExportKind;
     exportText = kind === 'runtime-json' ? runtimeMotionToString(src) : kind === 'brief-yaml' ? exportRetargetBriefYaml(src.brief) : exportRetargetBriefMarkdown(src.brief);
   }
-  $('exportOut').textContent = exportText || '(有効な入力がありません)';
+  $('exportOut').textContent = exportText || '（有効な入力がありません）';
   ($('exportCopy') as HTMLButtonElement).disabled = ($('exportDownload') as HTMLButtonElement).disabled = !exportText;
 }
 for (const el of [exportKindSel, exportProfileSel]) el.addEventListener('change', renderExport);
@@ -201,7 +346,7 @@ $('exportCopy').addEventListener('click', async () => {
     await navigator.clipboard.writeText(exportText);
     $('exportStatus').textContent = 'コピーしました';
   } catch {
-    $('exportStatus').textContent = 'コピーできませんでした(ブラウザの権限)';
+    $('exportStatus').textContent = 'コピーできませんでした（ブラウザの権限）';
   }
 });
 $('exportDownload').addEventListener('click', () => {
@@ -230,11 +375,11 @@ function setAvatarView(): void {
     camera.position.set(0, 0, 2.2);
     camera.lookAt(0, 0, 0);
   }
-  $('vrmClear').hidden = !avatar;
+  $('vrmClear').hidden = !avatar || avatar === builtinAvatar;
   $('labelA').textContent = avatar ? `${avatar.profile.id} (${avatar.profile.capability})` : `${PROFILES.vrm.id} (${PROFILES.vrm.capability})`;
   $('vrmStatus').textContent = avatar ? `${avatar.name}: ${avatar.profile.capability}${avatar.notes.length ? ' / ' + avatar.notes.join(' / ') : ''}` : '';
   const loaded = exportProfileSel.querySelector('option[value="loaded"]');
-  const loadedLabel = avatar ? `${avatar.profile.id} (${avatar.profile.capability}) 読み込んだ VRM` : '';
+  const loadedLabel = avatar ? `${avatar.profile.id} (${avatar.profile.capability}) ${avatar === builtinAvatar ? '標準キャラ' : '読み込んだ VRM'}` : '';
   if (avatar && !loaded) exportProfileSel.add(new Option(loadedLabel, 'loaded'));
   else if (avatar && loaded) loaded.textContent = loadedLabel;
   if (!avatar && loaded) {
@@ -262,7 +407,9 @@ $<HTMLInputElement>('vrmFile').addEventListener('change', async (ev) => {
     if (!r.ok) {
       showVrmErrors(r.errors.map((e, i) => `${i + 1}: ${e}`));
     } else {
-      avatar?.dispose();
+      // 標準キャラは破棄せず舞台から下ろすだけ (「外す」で戻れるように)
+      if (avatar && avatar === builtinAvatar) avatar.scene.removeFromParent();
+      else avatar?.dispose();
       avatar = r.avatar;
       scene.add(avatar.scene);
       setAvatarView();
@@ -274,8 +421,15 @@ $<HTMLInputElement>('vrmFile').addEventListener('change', async (ev) => {
 });
 $('vrmClear').addEventListener('click', () => {
   loadSeq++;
-  avatar?.dispose();
-  avatar = null;
+  if (avatar && avatar !== builtinAvatar) {
+    avatar.dispose();
+    avatar = null;
+  }
+  // 「外す」= ユーザーの VRM を下ろし、標準キャラに戻る (標準キャラが無い場合だけ簡易手プレビュー)
+  if (!avatar && builtinAvatar) {
+    avatar = builtinAvatar;
+    scene.add(avatar.scene);
+  }
   showVrmErrors([]);
   setAvatarView();
 });
@@ -359,6 +513,7 @@ function frame(dt: number): void {
   }
   if (!dragging) seek.value = String(tl.total ? Math.round((time / tl.total) * 1000) : 0);
   $('time').textContent = `${time.toFixed(2)} / ${tl.total.toFixed(2)} s`;
+  if (viewMode === 'hand') updateHandCamera(dt);
   renderer.render(scene, camera);
 }
 const recorder = createRecorder(
@@ -398,6 +553,7 @@ if (import.meta.env.DEV) {
       rigBVisible: rigB.group.visible,
       rigA: { profile: rigA.profile.id, fallback: lastRetargets?.a.fallback, clamped: lastRetargets?.a.clamped.length, right: rigA.snapshot('right'), left: rigA.snapshot('left') },
       rigB: { profile: rigB.profile.id, fallback: lastRetargets?.b.fallback, clamped: lastRetargets?.b.clamped.length, right: rigB.snapshot('right'), left: rigB.snapshot('left') },
+      view: viewMode,
       vrm: avatar ? { name: avatar.name, profile: avatar.profile.id, capability: avatar.profile.capability, fallback: lastRetargets?.a.fallback, unreachable: lastApply.unreachable, armOverridden: lastApply.armOverridden, notes: avatar.notes, left: avatar.snapshot('left'), right: avatar.snapshot('right') } : null,
       vrmErrors: vrmErrors.hidden ? [] : vrmErrors.textContent.split('\n'),
       fingerA: lastRetargets?.a.right.bones['rightIndexProximal'] ?? null,
@@ -405,6 +561,14 @@ if (import.meta.env.DEV) {
     }),
     exportState: () => ({ kind: exportKindSel.value, profile: exportProfileSel.value, text: exportText }),
     setDebugPose: (p: typeof debugPose) => { debugPose = p; },
+    /** DEV 検証用: 顔寄りなど任意のカメラ位置で撮る (手のアップ表示中はそちらが優先される) */
+    setCamera: (pos: [number, number, number], look: [number, number, number]) => { camera.position.set(pos[0], pos[1], pos[2]); camera.lookAt(look[0], look[1], look[2]); },
+    /** DEV 検証用: 全身 / 手のアップの表示切り替え */
+    setView: (m: ViewMode) => setViewMode(m),
+    /** DEV 検証用: 手順ナビの現在地 */
+    step: () => currentStep,
+    /** DEV 検証用: 手順ナビの切り替え */
+    setStep: (id: string) => setStep(id),
     seekTo: (t: number) => { time = t; setPlaying(false); },
     play: () => setPlaying(true),
     recorder,
