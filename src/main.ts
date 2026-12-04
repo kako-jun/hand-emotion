@@ -124,12 +124,13 @@ function setRigB(key: keyof typeof PROFILES): void {
   if (rigB) scene.remove(rigB.group);
   rigB = new HandRigPair(PROFILES[key], { colors: { left: 0x93c47d, right: 0xe06666 }, fingerScale: key === 'custom' ? 1.9 : 1.4, palmScale: key === 'custom' ? 1.1 : 1.4 });
   rigB.group.position.set(RIG_X, 0, 0);
-  rigB.group.visible = modeKind() === 'avatar-retarget' && !avatar;
+  rigB.group.visible = modeKind() === 'avatar-retarget';
   scene.add(rigB.group);
   $('labelB').textContent = `${PROFILES[key].id} (${PROFILES[key].capability})`;
 }
 // 標準キャラを読み込む (非同期)。ユーザーが先に自分の VRM を読み込んでいたら表示は差し替えない
-void createCharacter('models/avatar-sample-a.vrm').then((c) => {
+// パスは BASE_URL (デプロイ先のベースパス) 基準で解決する。相対パスのままだとベースが変わったときに読めない
+void createCharacter(`${import.meta.env.BASE_URL}models/avatar-sample-a.vrm`).then((c) => {
   if (!c) return;
   builtinAvatar = c;
   if (!avatar) {
@@ -154,11 +155,18 @@ function currentMode(): Mode {
 setRigB('custom');
 $('labelA').textContent = `${PROFILES.vrm.id} (${PROFILES.vrm.capability})`;
 
-/** モードごとのプレビュー構成: リターゲットのときだけ2骨格を並べ、他は1つの手を中央に出す */
+/**
+ * モードごとのプレビュー構成: リターゲットのときだけ主表示と別骨格を並べ、他は主表示だけを中央に出す。
+ * 主表示は avatar (標準キャラ / 読み込んだ VRM) があればそちら、無ければ簡易手 rigA。
+ * avatar 表示中も比較は成立する (左 = avatar 本人、右 = rigB) ので、rigB の表示は avatar の有無に依存させない。
+ * これにより「別の骨格で比べる」は標準キャラ常駐時でも到達できる (labels.ts の説明文どおり)。
+ */
 function layout(): void {
-  const retarget = modeKind() === 'avatar-retarget' && !avatar;
+  const retarget = modeKind() === 'avatar-retarget';
   rigA.group.position.set(retarget ? -RIG_X : 0, 0, 0);
   rigA.group.visible = !avatar;
+  if (avatar) avatar.scene.position.set(retarget ? -RIG_X : 0, 0, 0);
+  rigB.group.position.set(RIG_X, 0, 0);
   rigB.group.visible = retarget;
   $('labelB').hidden = !retarget;
   $('rigBRow').hidden = !retarget;
@@ -166,7 +174,7 @@ function layout(): void {
 }
 function placeLabels(): void {
   const w = stage.clientWidth;
-  const retarget = modeKind() === 'avatar-retarget' && !avatar;
+  const retarget = modeKind() === 'avatar-retarget';
   const half = RIG_X / (2 * 2.2 * Math.tan((20 * Math.PI) / 180) * camera.aspect);
   $('labelA').style.left = `${w * (retarget ? 0.5 - half : 0.5)}px`;
   $('labelB').style.left = `${w * (0.5 + half)}px`;
@@ -244,7 +252,11 @@ $('stepNav').addEventListener('keydown', (e) => {
   }
 });
 setStep('stepChar');
-/** 手のアップ表示のカメラ更新 (frame から毎フレーム呼ぶ)。手首の取得元は表示中のアバター or 簡易手 */
+/**
+ * 手のアップ表示のカメラ更新 (frame から毎フレーム呼ぶ)。手首の取得元は表示中のアバター or 簡易手。
+ * 追従対象を主アバター (avatar ?? rigA) の手首だけに限るのは意図的: リターゲット比較中の
+ * rigB まで含めると、主役でない比較用の手に引っ張られて注視点と距離がぶれてしまうため。
+ */
 function updateHandCamera(dt: number): void {
   const src = avatar ?? rigA;
   const l = src.snapshot('left').wrist;
@@ -368,12 +380,16 @@ function showVrmErrors(lines: readonly string[]): void {
   vrmErrors.textContent = lines.join('\n');
 }
 function setAvatarView(): void {
-  if (avatar) {
-    camera.position.set(0, 1.28, 1.5);
-    camera.lookAt(0, 1.22, 0);
-  } else {
-    camera.position.set(0, 0, 2.2);
-    camera.lookAt(0, 0, 0);
+  // 手のアップ表示中はカメラを手追従 (updateHandCamera) に任せる。ここで全身の定位置へ
+  // 戻すと、VRM の読み込み/取り外しのたびにカメラが跳んでしまうので、full のときだけ設定する
+  if (viewMode === 'full') {
+    if (avatar) {
+      camera.position.set(0, 1.28, 1.5);
+      camera.lookAt(0, 1.22, 0);
+    } else {
+      camera.position.set(0, 0, 2.2);
+      camera.lookAt(0, 0, 0);
+    }
   }
   $('vrmClear').hidden = !avatar || avatar === builtinAvatar;
   $('labelA').textContent = avatar ? `${avatar.profile.id} (${avatar.profile.capability})` : `${PROFILES.vrm.id} (${PROFILES.vrm.capability})`;
