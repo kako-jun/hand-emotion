@@ -203,7 +203,7 @@ export function createRecorder(host: RecorderHost, loadDetector: () => Promise<H
   function rebuild(): void {
     host.setAudition(null);
     auditioning = false;
-    el.audition.textContent = '再生確認';
+    el.audition.textContent = '再生して確認';
     const { start, end } = trimTimes();
     el.trimText.textContent = `${start.toFixed(2)} 〜 ${end.toFixed(2)} 秒 / 録画 ${span().toFixed(2)} 秒`;
     const label = el.label.value.trim();
@@ -227,12 +227,12 @@ export function createRecorder(host: RecorderHost, loadDetector: () => Promise<H
   function renderVocab(): void {
     el.vocab.textContent = '';
     if (!added.size) return;
-    el.vocab.append('語彙に追加済み: ');
+    el.vocab.append('追加した言葉: ');
     for (const [id, label] of added) {
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = `${label} ×`;
-      b.title = '語彙から外す';
+      b.title = '言葉から外す';
       b.addEventListener('click', () => {
         added.delete(id);
         host.removeVocab(id);
@@ -251,11 +251,11 @@ export function createRecorder(host: RecorderHost, loadDetector: () => Promise<H
     if (auditioning) {
       host.setAudition(null);
       auditioning = false;
-      el.audition.textContent = '再生確認';
+      el.audition.textContent = '再生して確認';
     } else if (current) {
       auditioning = true;
       el.audition.textContent = '再生を止める';
-      host.setAudition(current, () => { auditioning = false; el.audition.textContent = '再生確認'; });
+      host.setAudition(current, () => { auditioning = false; el.audition.textContent = '再生して確認'; });
     }
   });
   el.add.addEventListener('click', () => {

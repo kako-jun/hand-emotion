@@ -29,6 +29,14 @@ export class VrmAvatar {
     return this.vrm.scene;
   }
 
+  /**
+   * 演者座標の原点 (胸中央) に対応する表示空間の Y (vrm.scene は y=0 に置かれる前提)。
+   * retarget 比較で rigB の手首をこの高さへ揃える基準 (CharacterAvatar.handBaseY と同じ意味)。
+   */
+  get handBaseY(): number {
+    return this.rest.chest[1];
+  }
+
   /** 全ボーンを T-pose に戻してから retarget の結果を書く */
   apply(pose: RetargetedPose, dt: number): Readonly<{ unreachable: readonly Side[]; armOverridden: readonly Side[] }> {
     const out = toVrmPose(pose, this.profile, this.rest);
