@@ -32,7 +32,7 @@ import vrmTable from '../../samples/vrm1-humanoid.avatar-profile.json';
 import type { RetargetedPose } from '../retarget';
 import type { AvatarProfile, Side, Vec3 } from '../types/definition';
 import type { HandSnapshot } from './vrmAvatar';
-import { createHandToonMaterial, getSilhouetteGradientMap } from './toon';
+import { createHandToonMaterial, getHandGradientMap, getSilhouetteGradientMap } from './toon';
 
 /** シルエットの単色 (青)。元の肌・服の色は一切出さない */
 const SILHOUETTE_COLOR = 0x4a6fd4;
@@ -308,6 +308,15 @@ export class CharacterAvatar {
     this.scene.add(vrm.scene);
   }
 
+  /**
+   * 演者座標の原点 (胸中央) に対応する表示空間の Y (この scene は y=0 に置かれる前提)。
+   * retarget 比較で rigB の手首をこの高さへ揃えると、両手が同じ高さで比べられる
+   * (avatar の手首は wristTarget が 胸中央 + 演者座標 × scale で置くため)。
+   */
+  get handBaseY(): number {
+    return this.rig.chest[1];
+  }
+
   /** 全ボーンを T-pose に戻してから、共役変換した retarget の結果をモデル本人のボーンへ書く */
   apply(pose: RetargetedPose, dt: number): Readonly<{ unreachable: readonly Side[]; armOverridden: readonly Side[] }> {
     const out = toVrmPose(pose, this.profile, this.rig);
@@ -356,6 +365,16 @@ export class CharacterAvatar {
     // 深度ツインは本体と同一ジオメトリ、手メッシュは clone でスケルトンを共有するため、
     // 走査のまま dispose すると同じ資源が二重に dispose される。
     // 資源 (ジオメトリ/スケルトン/マテリアル/テクスチャ) を一意化してから各1回だけ dispose する。
+    // dispose 対象に含めていないもの (実態の明記):
+    // - 分割前の元ジオメトリ: シーンには残っておらず、頂点属性は派生ジオメトリと共有しているため、
+    //   属性の実体は派生ジオメトリ側の dispose で解放される。元ジオメトリ自体を別途 dispose すると
+    //   共有属性が二重に解放されるので含めない。
+    // - 差し替え前の元マテリアル: シーンには残っていない。テクスチャは差し替え後のマテリアルが
+    //   map として引き継ぐので、下のテクスチャ収集で解放される。マテリアル自体は含めていない
+    //   (プログラムは材質の組み合わせごとに共有され、個別 dispose の対象にしない)。
+    // - モジュール共有シングルトンのグラデーションマップ (toon.ts の getSilhouetteGradientMap /
+    //   getHandGradientMap が返す DataTexture): 全マテリアルで共有され、別の CharacterAvatar や
+    //   簡易手 (handModel.ts) も使うため、この個体の dispose で解放してはいけない。対象から除外する。
     // なお標準キャラの通常運用では dispose せず removeFromParent で温存する経路 (main.ts) は従来どおり。
     const geometries = new Set<THREE.BufferGeometry>();
     const skeletons = new Set<THREE.Skeleton>();
@@ -368,9 +387,13 @@ export class CharacterAvatar {
     });
     for (const g of geometries) g.dispose();
     for (const s of skeletons) s.dispose();
+    const sharedTextures: ReadonlySet<THREE.Texture> = new Set([getSilhouetteGradientMap(), getHandGradientMap()]);
     const textures = new Set<THREE.Texture>();
     for (const m of materials) {
-      for (const v of Object.values(m)) if ((v as THREE.Texture | null)?.isTexture) textures.add(v as THREE.Texture);
+      for (const v of Object.values(m)) {
+        const t = v as THREE.Texture | null;
+        if (t?.isTexture && !sharedTextures.has(t)) textures.add(t);
+      }
     }
     for (const t of textures) t.dispose();
     for (const m of materials) m.dispose();
@@ -390,7 +413,10 @@ export async function createCharacter(url: string): Promise<CharacterAvatar | nu
     loader.register((parser) => new VRMLoaderPlugin(parser));
     const gltf = await loader.parseAsync(bytes, '');
     const vrm = gltf.userData.vrm as VRM | undefined;
-    if (!vrm) return null;
+    if (!vrm) {
+      console.warn('標準キャラの読み込みに失敗しました: VRM として読み込めませんでした。手だけのプレビューで続けます。');
+      return null;
+    }
     // このモデルは VRM 0.x なので inspectVrmGlb (1.0 専用) は通らない。
     // three-vrm が 1.0 式のボーン名へ対応付けた humanoid から、存在するボーンを集めて profile を作る
     const names: string[] = [];
@@ -401,7 +427,10 @@ export async function createCharacter(url: string): Promise<CharacterAvatar | nu
     names.push(...Object.values(vrmTable.bones.face));
     const present = names.filter((n) => vrm.humanoid.getRawBoneNode(n as never));
     const gen = generateVrmProfile(present, { id: 'builtin.avatar-sample-a' });
-    if (!gen.ok) return null;
+    if (!gen.ok) {
+      console.warn(`標準キャラの profile 生成に失敗しました: ${gen.errors.join('; ')}。手だけのプレビューで続けます。`);
+      return null;
+    }
     // rest 位置はモデル空間で測り、rotY(π) 回したものを「仮想 rig」として toVrmPose に渡す
     vrm.scene.updateMatrixWorld(true);
     const positions: Record<string, Vec3> = {};
