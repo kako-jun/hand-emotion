@@ -58,7 +58,7 @@ export function vrmApplyNotes(r: Readonly<{ unreachable: readonly ('left' | 'rig
 
 export const REC_TITLE = '自分の手を録画して動きにする';
 export const REC_NOTICE = '映像はこのブラウザの中だけで処理し、保存も送信もしません（記録するのは手の位置を表す数値だけです）。録画した動きは未監修の手話風身振りとして扱います。';
-export const REC_MODEL_NOTE = '初回だけ、手の検出モデル（MediaPipe Hand Landmarker）を Google の配布元から取得します。映像が外に送られることはありません。';
+export const REC_MODEL_NOTE = '初回だけ、手の検出モデル（MediaPipe Hand Landmarker）を Google の配布元から取得します。映像が外に送られることはありません。利用統計などの送信も、ブラウザ側で遮断しています。';
 export const REC_VOCAB_NOTE = '言葉への追加は、このページを開いている間だけ有効です（自動では保存しません）。残したいときは JSON をダウンロードしてください。';
 
 export const CAPTURE_ERROR_LABELS: Readonly<Record<CaptureErrorKind, string>> = {
