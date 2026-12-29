@@ -14,6 +14,7 @@ import {
   REC_VOCAB_NOTE,
   UNREVIEWED_BADGE,
   detectionLabel,
+  labelLeftFractions,
   omittedCaption,
   provenanceBadge,
   unknownCaption,
@@ -117,6 +118,29 @@ describe('vrmApplyNotes の片側のみケース (E-69 補足)', () => {
   });
   it('手首の到達不可だけ (右のみ) は区切りなしで1件だけ出す', () => {
     expect(vrmApplyNotes({ unreachable: ['right'], armOverridden: [] })).toBe('手首が届かず腕を伸ばしきり(右)');
+  });
+});
+
+describe('labelLeftFractions (Issue #15 項目1: 手アップ中のラベルずれ)', () => {
+  // halfWidth=1.2, rigX=0.6 なら half = 0.6 / (2*1.2) = 0.25
+  it('全身・非リターゲットでは主表示が中央、rigB が右にずれる', () => {
+    expect(labelLeftFractions('full', false, 1.2, 0.6)).toEqual({ labelA: 0.5, labelB: 0.75 });
+  });
+  it('全身・リターゲットでは主表示が左、rigB が右に対称にずれる', () => {
+    expect(labelLeftFractions('full', true, 1.2, 0.6)).toEqual({ labelA: 0.25, labelB: 0.75 });
+  });
+  // halfWidth=0.6, rigX=0.6 なら half = 0.6 / (2*0.6) = 0.5 (halfWidth を無視して定数を返す退行を検出する)
+  it('全身・リターゲットでは halfWidth が変わればずれ幅も変わる', () => {
+    expect(labelLeftFractions('full', true, 0.6, 0.6)).toEqual({ labelA: 0, labelB: 1 });
+  });
+  it('手アップ中は再配置しない (null) — halfWidth の前提が崩れる値でも同じ', () => {
+    expect(labelLeftFractions('hand', false, 1.2, 0.6)).toBeNull();
+    expect(labelLeftFractions('hand', true, 1.2, 0.6)).toBeNull();
+    // 手アップ時のカメラは position.z が距離ではないため、halfWidth は不定な値になりうる
+    expect(labelLeftFractions('hand', true, 0.01, 0.6)).toBeNull();
+    // halfWidth=0 でも除算前に return するので null になる (ゼロ除算にならない)
+    expect(labelLeftFractions('hand', false, 0, 0.6)).toBeNull();
+    expect(labelLeftFractions('hand', true, 0, 0.6)).toBeNull();
   });
 });
 

@@ -18,7 +18,7 @@ import { HandRigPair } from './preview/handModel';
 import { createCharacter } from './preview/character';
 import type { CharacterAvatar } from './preview/character';
 import type { VrmAvatar } from './preview/vrmAvatar';
-import { EXPORT_LABELS, FORMAT_LABELS, MODE_LABELS, MODE_NAME, UNREVIEWED_BADGE, omittedCaption, provenanceBadge, unsupportedCaption, vrmApplyNotes } from './ui/labels';
+import { EXPORT_LABELS, FORMAT_LABELS, MODE_LABELS, MODE_NAME, UNREVIEWED_BADGE, labelLeftFractions, omittedCaption, provenanceBadge, unsupportedCaption, vrmApplyNotes } from './ui/labels';
 import type { ExportKind } from './ui/labels';
 import type { AvatarProfile, MotionDefinition, Side } from './types/definition';
 
@@ -236,9 +236,12 @@ function placeLabels(): void {
   // tan(fov/2) と aspect を掛けたもの。以前は距離 2.2 固定で、avatar カメラ (距離 1.5) や
   // retarget の引きカメラでは被写体の中心とずれていた。
   const halfWidth = camera.position.z * Math.tan(((camera.fov / 2) * Math.PI) / 180) * camera.aspect;
-  const half = RIG_X / (2 * halfWidth);
-  $('labelA').style.left = `${w * (retarget ? 0.5 - half : 0.5)}px`;
-  $('labelB').style.left = `${w * (0.5 + half)}px`;
+  // 手のアップ表示中は上の前提 (カメラが z 軸上から原点側を見る) が崩れるため再配置しない
+  // (frameCamera が手アップ時に何もしないのと同じ扱い)。全身に戻れば再計算されて直る。
+  const fractions = labelLeftFractions(viewMode, retarget, halfWidth, RIG_X);
+  if (!fractions) return;
+  $('labelA').style.left = `${w * fractions.labelA}px`;
+  $('labelB').style.left = `${w * fractions.labelB}px`;
 }
 function resize(): void {
   const w = stage.clientWidth;
