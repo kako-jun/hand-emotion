@@ -129,11 +129,18 @@ describe('labelLeftFractions (Issue #15 項目1: 手アップ中のラベルず�
   it('全身・リターゲットでは主表示が左、rigB が右に対称にずれる', () => {
     expect(labelLeftFractions('full', true, 1.2, 0.6)).toEqual({ labelA: 0.25, labelB: 0.75 });
   });
+  // halfWidth=0.6, rigX=0.6 なら half = 0.6 / (2*0.6) = 0.5 (halfWidth を無視して定数を返す退行を検出する)
+  it('全身・リターゲットでは halfWidth が変わればずれ幅も変わる', () => {
+    expect(labelLeftFractions('full', true, 0.6, 0.6)).toEqual({ labelA: 0, labelB: 1 });
+  });
   it('手アップ中は再配置しない (null) — halfWidth の前提が崩れる値でも同じ', () => {
     expect(labelLeftFractions('hand', false, 1.2, 0.6)).toBeNull();
     expect(labelLeftFractions('hand', true, 1.2, 0.6)).toBeNull();
     // 手アップ時のカメラは position.z が距離ではないため、halfWidth は不定な値になりうる
     expect(labelLeftFractions('hand', true, 0.01, 0.6)).toBeNull();
+    // halfWidth=0 でも除算前に return するので null になる (ゼロ除算にならない)
+    expect(labelLeftFractions('hand', false, 0, 0.6)).toBeNull();
+    expect(labelLeftFractions('hand', true, 0, 0.6)).toBeNull();
   });
 });
 
