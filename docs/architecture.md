@@ -72,7 +72,7 @@ src/capture/{camera,mediapipe}.ts  # 薄いアダプタ(getUserMedia / HandLandm
 src/ui/recorder.ts                 # 「録画」セクションの DOM コントローラ。純粋関数とアダプタを呼んで表示するだけ
 tests/capture.test.ts, tests/capture-synth.ts # 純粋関数の単体テスト。synth は姿勢 -> 合成ランドマーク(順運動学)で往復一致を見る
 vite.config.ts                     # vitest 設定 + mediapipe-wasm プラグイン(wasm を /mediapipe-wasm/ で配信・ビルド出力へ複製)
-src/main.ts                        # DOM UI(貼り付け/ファイル入力・形式/モード切替・再生/シーク・現在キューのハイライト・エラー表示・VRM 選択)とプレビュー。標準キャラの非同期読み込み(失敗時は簡易手プレビュー)、左右分割 UI(左ペインに手順ステップナビ/右にステージ)、ステップナビ(選択中の段階だけ表示・矢印キー移動)、「全身/手のアップ」カメラ切替(手のアップは両手首の中点へ追従)。リターゲット時は主表示(標準キャラ/読み込んだ VRM/簡易手)を左に、比較用の別骨格(rigB)を右に並置する(標準キャラ表示中でも比較できる)。構図は「手の高さを揃えて並べる」: avatar 表示中は rigB に avatar の胸中央の高さ (handBaseY) 分の y オフセットを加え、カメラは両方が収まるよう引いて両者の中間を見る。ラベルの横位置は実際のカメラ距離・画角・aspect から割り出す
+src/main.ts                        # DOM UI(貼り付け/ファイル入力・形式/モード切替・再生/シーク・現在キューのハイライト・エラー表示・VRM 選択)とプレビュー。標準キャラの非同期読み込み(失敗時は簡易手プレビュー)、左右分割 UI(左ペインに手順ステップナビ/右にステージ)、ステップナビ(選択中の段階だけ表示・矢印キー移動)、「全身/手のアップ」カメラ切替(手のアップは両手首の中点へ追従)。リターゲット時は主表示(標準キャラ/読み込んだ VRM/簡易手)を左に、比較用の別骨格(rigB)を右に並置する(標準キャラ表示中でも比較できる)。構図は「手の高さを揃えて並べる」: avatar 表示中は rigB に avatar の胸中央の高さ (handBaseY) 分の y オフセットを加え、カメラは両方が収まるよう引いて両者の中間を見る。ラベルの横位置は実際のカメラ距離・画角・aspect から割り出す(手のアップ表示中はカメラ前提が崩れるため再配置せず、全身表示時の位置を保持する)
 tests/validate.test.ts             # 正常系 + 関節数/可動域/左右/timing 不正の異常系
 tests/typed-samples.ts             # 型付き(as const satisfies)フィクスチャ: サンプル相当 + reviewed/arm/hold/全 ease/jsl 入り
 tests/interpolate.test.ts          # 補間・ease・hold
@@ -83,7 +83,7 @@ tests/cueTimeline.test.ts          # キュー接続(速度上限・省略・待
 tests/export.test.ts               # brief model 各要素・3出力の同一源泉(往復)・runtime JSON 検証・未監修/禁止語走査
 tests/types.test.ts                # フィクスチャ==サンプル JSON、フィクスチャがスキーマを通ることの確認
 tests/toon.test.ts                 # シルエット用グラデーションマップ(青系3段・NearestFilter・シングルトン)と手用との分離、手トゥーンのリムライト境界(rimStrength 0/>0)
-tests/labels.test.ts               # UI 文言の線引きと区分バッジ(provenanceBadge 全分岐・全ラベルの禁止語/空文字・detectionLabel 件数区分・vrmApplyNotes 片側ケース・英字略語の保持)
+tests/labels.test.ts               # UI 文言の線引きと区分バッジ(provenanceBadge 全分岐・全ラベルの禁止語/空文字・detectionLabel 件数区分・vrmApplyNotes 片側ケース・英字略語の保持・labelLeftFractions の手アップ時 null)
 tests/ghost-model.test.ts          # 同梱モデル AvatarSample_A が docs/ghost-model.md の記載どおりか(GLB/VRM 0.x 形式・ライセンス条件と docs の一致・ファイルサイズ)
 ```
 

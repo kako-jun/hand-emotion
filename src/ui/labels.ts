@@ -17,6 +17,19 @@ export function provenanceBadge(m: MotionDefinition): string {
   return '未監修・手話風身振り';
 }
 
+/**
+ * ステージ上の rig ラベルの横位置 (ステージ幅に対する割合)。Issue #15 項目1。
+ * 横半幅 (halfWidth) の計算は「カメラが z 軸上から原点側を見る」前提で、カメラ距離として
+ * position.z を使う。手のアップ表示中はカメラが手首中点 + (0, 0.04, dist) にあり
+ * position.z が距離そのものではないため前提が崩れるので、その間は再配置せず (null)
+ * 全身表示時の位置を保持する。全身に戻れば呼び出し側が再計算する。
+ */
+export function labelLeftFractions(viewMode: 'full' | 'hand', retarget: boolean, halfWidth: number, rigX: number): { labelA: number; labelB: number } | null {
+  if (viewMode !== 'full') return null;
+  const half = rigX / (2 * halfWidth);
+  return { labelA: retarget ? 0.5 - half : 0.5, labelB: 0.5 + half };
+}
+
 export const unknownCaption = (token: string): string => `「${token}」は未登録（動きなし）`;
 
 /** モードの表示名と説明。手話そのものを名乗る文言は置かない(線引きは docs/spec.md)。 */
