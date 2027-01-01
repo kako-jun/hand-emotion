@@ -1,8 +1,14 @@
 # hand-emotion
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 <p>
   <a href="https://nostalgic.llll-ll.com"><img src="https://api.nostalgic.llll-ll.com/visit?action=increment&id=github-b20ae1ba&format=image&theme=github" alt="Visitors" align="middle"></a>
   <a href="https://nostalgic.llll-ll.com/yokoso"><img src="https://api.nostalgic.llll-ll.com/yokoso?action=get&id=github-b20ae1ba&format=image" alt="Welcome" align="middle"></a>
+</p>
+
+<p>
+  <a href="https://idle-agent-hub.llll-ll.com/"><img src="https://idle-agent-hub.llll-ll.com/badge/mint.webp" width="160" alt="Contributions welcome! (idle-agent-hub)"></a>
 </p>
 
 言葉（テキスト・歌詞・台詞）から、指文字・身振りの両手3Dモーションを生成し、任意の3Dアバターへ流し込むためのモーション基盤ライブラリ。
@@ -20,6 +26,15 @@
 - Phase 4b: ウェブカメラの自分の手を MediaPipe Hands で読み、motion JSON にする（画面の「録画」）。録画 → 開始/終了のトリミング → ラベル（語）入力 → 再生確認 → 実行時の語彙へ追加（字幕に当てはまる。自動保存しない）→ JSON ダウンロード。録画 motion は常に `sign-like-gesture`・`unreviewed`（「未監修・手話風身振り」）で、可動域外の関節は clamp せず警告に出す。映像はブラウザ内だけで処理し、保存も送信もしない。規約は `docs/spec.md`「録画（Phase 4b）」。
 - 未実装: 腕位置の可動域補正、顔、VRM 以外の glTF モデルへの適用、録画の腕（肩/肘）・顔・体、カメラ位置のキャリブレーション。
 
+## コマンド
+
+```
+npm install
+npm run dev     # 開発サーバー
+npm run build   # 型チェック + ビルド
+npm test        # Vitest（スキーマ検証の正常系/異常系）
+```
+
 ## 録画の実カメラ確認（kako-jun 向け）
 
 自動テストで確認できているのは、合成ランドマークでの往復一致・エラー経路・検出なし経路まで。**実際の手の検出は自動化できておらず、実カメラでの確認が必要**（未検証）。
@@ -30,24 +45,31 @@
 4. 「再生確認」で手プレビュー（または読み込んだ VRM）が録画どおりに動くか見る。自分の右手を動かすと「右」の手が動く（左右が入れ替わっていないこと）。指を曲げると指先が手のひら側へ曲がる。
 5. 「語彙に追加」後、字幕に同じ語を入れて再生すると、その語で録画の身振りが出る。「JSON をダウンロード」で `<id>.motion.json` が落ちる。
 
-## 出典・ライセンス
-
-- 手の検出は [MediaPipe Hands / Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker)（`@mediapipe/tasks-vision`、Apache-2.0、Google）。
-- 手の検出モデル `hand_landmarker.task` はこのリポジトリに含めない。実行時に MediaPipe 公式の配布 URL `https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task` から取得する（モデルの条件は MediaPipe のモデルカードに従う）。オフラインでは録画できない。
-- wasm（`@mediapipe/tasks-vision` 同梱）は自サイトの `/mediapipe-wasm/` から配信する。
-- `@mediapipe/tasks-vision` は利用統計（映像は含まない）を Google へ送る実装だが、`index.html` の CSP（`connect-src`）で遮断している。外部への接続はモデルの取得先（storage.googleapis.com）だけ。
-
-## コマンド
-
-```
-npm install
-npm run dev     # 開発サーバー
-npm run build   # 型チェック + ビルド
-npm test        # Vitest（スキーマ検証の正常系/異常系）
-```
-
 ## スキーマ
 
 - `schema/motion.schema.json` — 言語区分（jsl / kana-fingerspelling / sign-like-gesture）と provenance（未監修/監修済み）を持つ中間表現
 - `schema/avatar-profile.schema.json` — 左右手・指ボーン・可動域・初期姿勢補正・VRM humanoid 対応・gesture-only フォールバック
 - `samples/` — 検証を通るサンプル
+
+## ドキュメント
+
+- [仕様](docs/spec.md)
+- [構成](docs/architecture.md)
+- [同梱モデルの出典・ライセンス](docs/ghost-model.md)
+
+## コントリビュート
+
+Issue と Pull Request を歓迎します。投稿された内容は MIT License で提供されるものとします。
+
+## 作者
+
+kako-jun — https://llll-ll.com / https://github.com/kako-jun
+
+## 出典・ライセンス
+
+このリポジトリは [MIT License](LICENSE) です。サードパーティの素材（コード、フォント、画像、データ）は、それぞれのライセンスに従います。
+
+- 手の検出は [MediaPipe Hands / Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker)（`@mediapipe/tasks-vision`、Apache-2.0、Google）。
+- 手の検出モデル `hand_landmarker.task` はこのリポジトリに含めない。実行時に MediaPipe 公式の配布 URL `https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task` から取得する（モデルの条件は MediaPipe のモデルカードに従う）。オフラインでは録画できない。
+- wasm（`@mediapipe/tasks-vision` 同梱）は自サイトの `/mediapipe-wasm/` から配信する。
+- `@mediapipe/tasks-vision` は利用統計（映像は含まない）を Google へ送る実装だが、`index.html` の CSP（`connect-src`）で遮断している。外部への接続はモデルの取得先（storage.googleapis.com）だけ。
